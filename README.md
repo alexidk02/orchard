@@ -38,12 +38,12 @@ Your other keyboard and mice are left alone.
 ```
 cd app
 dotnet build -c Release -o out
-out\MagicMouseApp.exe --selftest
+out\Orchard.exe --selftest
 ```
 
 ## Privacy
 
-The app reads input from your mouse and keyboard **on your own PC only**, to change keys, pointer speed and scrolling. It does not record what you type, has no accounts, and never connects to the internet. Settings are kept in `%APPDATA%\MagicMouseApp\settings.json`. A small `log.txt` next to them notes which device is in use and errors; it never contains keys you press.
+The app reads input from your mouse and keyboard **on your own PC only**, to change keys, pointer speed and scrolling. It does not record what you type, has no accounts, and never connects to the internet. Settings are kept in `%APPDATA%\Orchard\settings.json`. A small `log.txt` next to them notes which device is in use and errors; it never contains keys you press.
 
 ## Support
 
