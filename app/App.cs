@@ -51,7 +51,7 @@ static class Program
         if (args.Contains("--selftest")) return SelfTest.Run(Console.Out);
         if (args.Length > 1 && args[0] == "--icon") { AppIconFile.Write(args[1]); return 0; } // dev aid: remakes app.ico from the drawing
 
-        if (args.Length > 1 && args[0] == "--shot") { ApplicationConfiguration.Initialize(); using var dry = new Engine(Settings.Load(), live: false); return Shot(dry, args[1]); }
+        if (args.Length > 1 && args[0] == "--shot") { MainForm.Animate = false; ApplicationConfiguration.Initialize(); using var dry = new Engine(Settings.Load(), live: false); return Shot(dry, args[1]); }
         using var single = new Mutex(true, "MagicMouseApp-single", out bool first);
         if (!first) { MessageBox.Show(MainForm.AppName + " is already running (see the tray icon)."); return 0; }
 

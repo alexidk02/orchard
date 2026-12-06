@@ -96,9 +96,21 @@ sealed class MainForm : Form
         Changed();
     }
 
-    public void Go(string id)
+    /// Off for --shot pictures, which must never catch a half-finished fade.
+    public static bool Animate = true;
+    FadeLayer? fading;
+
+    /// Opens a page. Switching to another page (or fade: true, like Cards/Desk) cross-fades; a refresh of the same page doesn't.
+    public void Go(string id, bool fade = false)
     {
         var old = page;
+        if (fading != null) { Controls.Remove(fading); fading.Dispose(); fading = null; } // a quick second click: start from what is there now
+        FadeLayer? layer = null;
+        if (Animate && old != null && (fade || old.Id != id) && Visible && WindowState != FormWindowState.Minimized && tour == null)
+        {
+            layer = new FadeLayer(HostShot()) { Bounds = host.Bounds };
+            Controls.Add(layer); layer.BringToFront(); layer.Update(); // covers the page while the new one is built
+        }
         page = id switch
         {
             "mouse" => new MousePage(this),
@@ -113,6 +125,11 @@ sealed class MainForm : Form
         if (old != null) { host.Controls.Remove(old); old.Dispose(); }
         host.ResumeLayout();
         foreach (var (k, n) in nav) n.Selected = k == id;
+        if (layer != null)
+        {
+            fading = layer;
+            layer.Run(HostShot(), () => { if (fading == layer) fading = null; Controls.Remove(layer); layer.Dispose(); });
+        }
         UpdateTesting();
     }
 
@@ -197,6 +214,12 @@ sealed class MainForm : Form
         };
     }
     /// A picture of the window as it is now (sidebar and page), for the tour to dim.
+    Bitmap HostShot()
+    {
+        var b = new Bitmap(Math.Max(1, host.Width), Math.Max(1, host.Height));
+        host.DrawToBitmap(b, new Rectangle(Point.Empty, host.Size));
+        return b;
+    }
     public Bitmap Snapshot()
     {
         var b = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height)); // minimized windows have no size
@@ -326,14 +349,9 @@ abstract class Page : Panel
         return top + S(96);
     }
 
-    public Button Btn(string text, Action click)
+    public PillButton Btn(string text, Action click)
     {
-        var b = new Button
-        {
-            Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, MinimumSize = new Size(0, S(36)), Padding = new Padding(S(8), 0, S(8), 0),
-            BackColor = Theme.Card, ForeColor = Theme.Text, Font = Fonts.Hint, UseVisualStyleBackColor = false, Cursor = Cursors.Hand, UseMnemonic = false
-        };
-        b.FlatAppearance.BorderColor = Theme.Button; b.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        var b = new PillButton { Text = text, AutoSize = true, MinimumSize = new Size(0, S(36)), Padding = new Padding(S(12), 0, S(12), 0), Font = Fonts.Hint };
         b.Click += (_, _) => click();
         return b;
     }
@@ -383,9 +401,9 @@ sealed class HomePage : Page
         bool desk = HomeLayouts.IsDesk(St.HomeLayout);
         var picks = new[] { ("cards", "Cards"), ("desk", "Desk") }.Select(p =>
         {
-            var b = Btn(p.Item2, () => { if (St.HomeLayout == p.Item1) return; St.HomeLayout = p.Item1; M.Save(); M.Go("home"); });
+            var b = Btn(p.Item2, () => { if (St.HomeLayout == p.Item1) return; St.HomeLayout = p.Item1; St.Save(); M.Go("home", fade: true); }); // not M.Save: that rebuilds the page at once, without the fade
             bool on = (p.Item1 == "desk") == desk;
-            b.BackColor = on ? Theme.NavOn : Theme.Bg; b.ForeColor = on ? Theme.AccentText : Theme.Text; b.AccessibleDescription = on ? "selected" : null;
+            b.Selected = on;
             b.AccessibleName = p.Item2 + " layout";
             return b;
         }).ToList();
@@ -607,7 +625,7 @@ sealed class KeyTestPage : Page
         var restart = Btn("Restart", Restart); bx -= restart.PreferredSize.Width; restart.Location = new Point(bx, S(12)); t.Controls.Add(restart);
         bx -= S(16);
         var picks = new List<Button>();
-        void Mark() { foreach (var b in picks) { bool on = (int)b.Tag! == seconds; b.BackColor = on ? Theme.NavOn : Theme.Card; b.ForeColor = on ? Theme.AccentText : Theme.Text; b.AccessibleDescription = on ? "selected" : null; } }
+        void Mark() { foreach (var b in picks) { bool on = (int)b.Tag! == seconds; ((PillButton)b).Selected = on; } }
         foreach (var s in new[] { 60, 30, 15 })
         {
             var b = Btn($"{s} s", () => { seconds = s; Mark(); Restart(); });
@@ -732,7 +750,7 @@ sealed class SettingsPage : Page
         L(w, "Remind me again", Fonts.Row, Theme.Text, S(22), wy + S(12));
         var choices = new (int h, string text)[] { (1, "Every hour"), (4, "Every 4 hours"), (24, "Once a day"), (0, "Only once") };
         var picks = new List<Button>();
-        void Mark() { foreach (var b in picks) { bool on = (int)b.Tag! == s.BatteryRemindHours; b.BackColor = on ? Theme.NavOn : Theme.Card; b.ForeColor = on ? Theme.AccentText : Theme.Text; b.AccessibleDescription = on ? "selected" : null; } }
+        void Mark() { foreach (var b in picks) { bool on = (int)b.Tag! == s.BatteryRemindHours; ((PillButton)b).Selected = on; } }
         int bx = S(22);
         foreach (var (h, text) in choices)
         {
@@ -791,8 +809,7 @@ sealed class TrayPopup : Form
 
         void Action(string text, System.Action run)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Location = new Point(S(8), y), Size = new Size(w - S(16), S(40)), BackColor = Theme.Card, ForeColor = Theme.Text, Font = Fonts.Row, UseVisualStyleBackColor = false, Cursor = Cursors.Hand, Padding = new Padding(S(6), 0, 0, 0), UseMnemonic = false };
-            b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = Theme.Hover;
+            var b = new PillButton { Quiet = true, Text = text, TextAlign = ContentAlignment.MiddleLeft, Location = new Point(S(8), y), Size = new Size(w - S(16), S(40)), Font = Fonts.Row, Padding = new Padding(S(10), 0, 0, 0) };
             b.Click += (_, _) => { Close(); run(); };
             Controls.Add(b); y += S(42);
         }

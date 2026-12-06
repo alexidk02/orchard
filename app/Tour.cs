@@ -53,14 +53,7 @@ sealed class TourOverlay : Control
 
     Button Btn(string t, bool primary, Action click)
     {
-        var b = new Button
-        {
-            Text = t, FlatStyle = FlatStyle.Flat, AutoSize = true, MinimumSize = new Size(S(76), S(34)), Font = Fonts.Hint, Cursor = Cursors.Hand,
-            UseVisualStyleBackColor = false, UseMnemonic = false,
-            BackColor = primary ? Theme.Accent : Theme.Card, ForeColor = primary ? Color.White : Theme.Text,
-        };
-        b.FlatAppearance.BorderColor = primary ? Theme.Accent : Theme.Button;
-        b.FlatAppearance.MouseOverBackColor = primary ? Theme.Blend(Theme.Accent, Color.White, 0.15f) : Theme.Hover;
+        var b = new PillButton { Primary = primary, Text = t, AutoSize = true, MinimumSize = new Size(S(76), S(34)), Padding = new Padding(S(12), 0, S(12), 0), Font = Fonts.Hint };
         b.Click += (_, _) => click();
         return b;
     }

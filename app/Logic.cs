@@ -303,6 +303,8 @@ public static class SelfTest
         Check(Tour.Steps.All(s => s.Page is null or "home" or "mouse" or "remap" or "keytest" or "settings"), "tour: every step opens a real page");
         Check(Tour.Steps.All(s => s.Target == null || Tour.Targets.Contains(s.Target)), "tour: every lit-up part is one the window knows");
         Check(Tour.Steps.All(s => s.Title != "" && s.Text != ""), "tour: every step has a title and text");
+        Check(FadeLayer.Ease(0) == 0 && FadeLayer.Ease(1) == 1 && FadeLayer.Ease(-1) == 0 && FadeLayer.Ease(2) == 1, "fade: starts at 0, ends at 1, stays inside");
+        Check(Enumerable.Range(1, 20).All(i => FadeLayer.Ease(i / 20f) > FadeLayer.Ease((i - 1) / 20f)) && FadeLayer.Ease(0.5f) > 0.5f, "fade: always moving forward, faster at the start");
         var ico = Path.Combine(Path.GetTempPath(), "mm-selftest.ico");
         AppIconFile.Write(ico);
         bool icoOk = true;

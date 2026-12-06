@@ -1,4 +1,5 @@
 // Custom-drawn controls for the settings window: theme colours, toggle switch, slider, rounded card, app icon.
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
@@ -534,4 +535,96 @@ sealed class CoffeeButton : Control
         Glyphs.Draw(g, "cup", new RectangleF(x, (Height - iw) / 2f, iw, iw), Warm);
         TextRenderer.DrawText(g, Text, f, new Rectangle(x + iw + gap, 0, tw + 4, Height), Warm, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
+}
+
+/// The app's button: a rounded, softly filled pill instead of the square WinForms box.
+/// Primary = solid accent (main action); Selected = chosen option in a group; Quiet = no fill until hovered (× and menu rows).
+sealed class PillButton : Button
+{
+    bool hover, down, selected;
+    public bool Primary { get; init; }
+    public bool Quiet { get; init; }
+    public bool Selected { get => selected; set { selected = value; AccessibleDescription = value ? "selected" : null; Invalidate(); } }
+
+    public PillButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; UseVisualStyleBackColor = false; UseMnemonic = false; Cursor = Cursors.Hand;
+        ForeColor = Theme.Text;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent is Card ? Theme.Card : Parent?.BackColor ?? Theme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float s = DeviceDpi / 96f;
+        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using var path = Theme.Round(r, Math.Min(8 * s, r.Height / 2));
+
+        Color fill, text;
+        if (!Enabled) { fill = Quiet ? Color.Transparent : Color.FromArgb(110, Theme.Badge); text = Color.FromArgb(120, Theme.Sub); }
+        else if (Primary) { fill = down ? Theme.Blend(Theme.Accent, Color.Black, 0.12f) : hover ? Theme.Blend(Theme.Accent, Color.White, 0.12f) : Theme.Accent; text = Color.White; }
+        else if (Selected) { fill = Theme.NavOn; text = Theme.AccentText; }
+        else
+        {
+            var rest = Quiet ? Color.Transparent : Theme.Badge;
+            fill = down ? Theme.Blend(Theme.Badge, Theme.Text, 0.14f) : hover ? Theme.Blend(Theme.Badge, Theme.Text, 0.07f) : rest;
+            text = ForeColor;
+        }
+        if (fill.A > 0) using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+        if (Selected && Enabled) using (var p = new Pen(Color.FromArgb(110, Theme.Accent), s)) g.DrawPath(p, path);
+        if (Focused && ShowFocusCues) { using var p = new Pen(Theme.Accent, 2 * s); using var ring = Theme.Round(RectangleF.Inflate(r, -s, -s), Math.Min(7 * s, r.Height / 2)); g.DrawPath(p, ring); }
+
+        var box = new Rectangle(Padding.Left, 0, Width - Padding.Horizontal, Height);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis
+            | (TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
+        TextRenderer.DrawText(g, Text, Font, box, text, flags);
+    }
+}
+
+/// Cross-fade over the page area while a new page is built underneath, so a switch never shows half-drawn controls.
+sealed class FadeLayer : Control
+{
+    public const int Ms = 180;
+    readonly Bitmap from;
+    Bitmap? to;
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 15 };
+    readonly Stopwatch clock = new();
+    float t;
+
+    /// Ease-out: fast at first, gentle at the end. t and the result are 0..1.
+    public static float Ease(float t) { t = Math.Clamp(t, 0, 1); return 1 - (1 - t) * (1 - t); }
+
+    public FadeLayer(Bitmap from)
+    {
+        this.from = from; TabStop = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        SetStyle(ControlStyles.Selectable, false);
+    }
+
+    public void Run(Bitmap after, Action done)
+    {
+        to = after; clock.Start();
+        timer.Tick += (_, _) => { t = clock.ElapsedMilliseconds / (float)Ms; if (t >= 1) { timer.Stop(); done(); } else Invalidate(); };
+        timer.Start();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        if (to == null) { g.DrawImageUnscaled(from, 0, 0); return; }
+        g.DrawImageUnscaled(to, 0, 0);
+        using var ia = new System.Drawing.Imaging.ImageAttributes();
+        ia.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = 1 - Ease(t) });
+        g.DrawImage(from, new Rectangle(0, 0, from.Width, from.Height), 0, 0, from.Width, from.Height, GraphicsUnit.Pixel, ia);
+    }
+
+    protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); from.Dispose(); to?.Dispose(); } base.Dispose(disposing); }
 }

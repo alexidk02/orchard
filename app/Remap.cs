@@ -434,7 +434,7 @@ sealed class RemapPage : Page
         // right column: your changes
         int rx = M + leftW + S(20), rw = Math.Max(S(320), X0 + Inner - rx), top = status.Top;
         var reset = FlatButton("Reset all");
-        reset.Location = new Point(rx + rw - reset.Width, title.Top + S(6));
+        reset.Location = new Point(rx + rw - reset.PreferredSize.Width, title.Top + S(6));
         reset.Click += (_, _) => { if (e.S.Rules.Count > 0) { kb.CancelPick(); Commit(new()); } };
         Controls.Add(reset);
 
@@ -459,12 +459,7 @@ sealed class RemapPage : Page
         RefreshAll();
     }
 
-    Button FlatButton(string text)
-    {
-        var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, Height = S(34), Padding = new Padding(S(6), 0, S(6), 0), BackColor = Theme.Card, ForeColor = Theme.Text, Font = Small, UseVisualStyleBackColor = false, Cursor = Cursors.Hand };
-        b.FlatAppearance.BorderColor = Theme.Track;
-        return b;
-    }
+    Button FlatButton(string text) => new PillButton { Text = text, AutoSize = true, Height = S(34), MinimumSize = new Size(0, S(34)), Padding = new Padding(S(10), 0, S(10), 0), Font = Small };
 
     public override void Changed() => RefreshAll(); // sidebar news: keyboard switch, Ctrl+Alt+K
     protected override void OnHandleCreated(EventArgs a) { base.OnHandleCreated(a); BeginInvoke(() => kb.Focus()); }
@@ -520,7 +515,7 @@ sealed class RemapPage : Page
             var sw = new Toggle(r.Enabled, (r.Enabled ? "Turn off: " : "Turn on: ") + RemapText.Spoken(r)) { Size = new Size(S(46), S(28)), BackColor = Theme.Card, Location = new Point(w - S(92), S(16)) };
             var rule = r;
             sw.CheckedChanged += (_, _) => { rule.Enabled = sw.Checked; BeginInvoke(() => Commit(e.S.Rules)); };
-            var x = FlatButton("×");
+            var x = new PillButton { Quiet = true, Text = "×" };
             x.AutoSize = false; x.Size = new Size(S(34), S(34)); x.Location = new Point(w - S(42), S(13)); x.FlatAppearance.BorderSize = 0;
             x.Font = new Font("Segoe UI", 13f); x.ForeColor = Theme.Sub; x.Padding = Padding.Empty;
             x.AccessibleName = "Remove: " + RemapText.Spoken(r);
