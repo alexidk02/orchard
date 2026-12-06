@@ -24,7 +24,9 @@ Your other keyboard and mice are left alone.
 
 - Windows 10 or 11, 64-bit
 - [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
-- **Scrolling on the Magic Mouse** needs Apple's Boot Camp mouse driver. This app does not include it and does not install it. Apple licenses Boot Camp software for Apple computers.
+- **Scrolling on the Magic Mouse:** Windows has no scroll driver for it, and Orchard can't add one. On a Mac running Windows, Apple's Boot Camp drivers include it. On other PCs, a paid app like Magic Utilities provides one. Everything else in Orchard (pointer speed, click shortcuts, the left/right swap and all keyboard features) works without it.
+
+> **A word of caution about mouse drivers.** A driver runs with full control of your PC, so only get one from its real maker. Many "Magic Mouse driver" downloads on other sites are repackaged, and some contain malware. If you use an AI assistant or a script from the internet to install a driver, read what it does before you run it: driver scripts run as administrator and a mistake can leave your mouse not working.
 - fn and the eject key can't be remapped: they send nothing Windows can see.
 
 ## Install
