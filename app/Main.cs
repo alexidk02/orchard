@@ -165,6 +165,7 @@ sealed class MainForm : Form
         using var k = Registry.CurrentUser.CreateSubKey(RunKey);
         if (on) k.SetValue("MagicMouseApp", $"\"{Application.ExecutablePath}\" --hidden"); else k.DeleteValue("MagicMouseApp", false);
     }
+    public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
     public static void OpenSettingsFolder() =>
         Process.Start(new ProcessStartInfo { FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicMouseApp"), UseShellExecute = true });
 
@@ -807,6 +808,18 @@ sealed class SettingsPage : Page
         aboutY = ButtonRow(e, aboutY, "Tour of the app", "Shows where everything is, like the first time.", Btn("Show the tutorial again", M.StartTour));
         L(e, "Not made by or affiliated with Apple. Magic Mouse and Magic Keyboard are trademarks of Apple Inc.", Fonts.Small, Theme.Sub, S(22), aboutY + S(12), e.Width - S(44));
         e.Height = w.Height;
+        y = w.Bottom + S(20);
+
+        var f = NewCard(X0, y, Inner, "Help make it better");
+        var idea = Btn("Suggest an idea", () => MainForm.OpenUrl(Feedback.IdeaUrl));
+        var bug = Btn("Report a bug", () => MainForm.OpenUrl(Feedback.BugUrl(Application.ProductVersion.Split('+')[0], Environment.OSVersion.Version.ToString())));
+        int fy = CardTop(f);
+        idea.Location = new Point(f.Width - S(22) - idea.PreferredSize.Width, fy + S(10));
+        bug.Location = new Point(idea.Left - S(8) - bug.PreferredSize.Width, fy + S(10));
+        var ft = L(f, "Found something broken, or missing a feature?", Fonts.Row, Theme.Text, S(22), fy + S(6));
+        L(f, "Opens a short form on GitHub (a free account is needed). Reports are public, so leave out anything private.", Fonts.Hint, Theme.Sub, S(22), ft.Bottom + S(2), bug.Left - S(44));
+        f.Controls.AddRange(new Control[] { bug, idea });
+        f.Height = f.Controls.Cast<Control>().Max(k => k.Bottom) + S(20);
         FitHeight();
     }
     public override void Changed() { }

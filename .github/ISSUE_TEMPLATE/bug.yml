@@ -1,0 +1,35 @@
+name: Report a bug
+description: Something in the app is broken or acts strangely.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping! Reports are public, so leave out anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: "I swapped option and command, then pressed command + C in Chrome, and nothing was copied."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be made to happen again?
+      placeholder: "1. Open Remap keys\n2. ...\n3. ..."
+  - type: dropdown
+    id: device
+    attributes:
+      label: Which device?
+      options: [Magic Mouse, Magic Keyboard, Both, The app window or tray]
+  - type: input
+    id: version
+    attributes:
+      label: App and Windows version
+      description: Filled in when you open this from the app (Settings → Report a bug).
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots help. You can drag them in here.

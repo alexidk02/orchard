@@ -94,6 +94,8 @@ static class Program
             tb.Focus(); tb.Invalidate(); Save(f, "keytest-typing");
             tb.Result = (72, 96, 30); tb.Invalidate(); Save(f, "keytest-result");
         }
+        f.Go("settings"); // the bottom of Settings too
+        if (All(f).OfType<SettingsPage>().FirstOrDefault()?.Parent is ScrollableControl sc) { sc.AutoScrollPosition = new Point(0, 10000); Save(f, "settings-bottom"); }
         var layout = engine.S.HomeLayout;
         engine.S.HomeLayout = HomeLayouts.IsDesk(layout) ? "cards" : "desk"; // the other Home layout too
         f.Go("home"); Save(f, "home-other"); engine.S.HomeLayout = layout;

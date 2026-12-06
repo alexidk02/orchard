@@ -49,6 +49,8 @@ The app reads input from your mouse and keyboard **on your own PC only**, to cha
 
 The app is free. If it helps you, the ☕ button in the app lets you buy me a coffee.
 
+Found a bug or have an idea? Use **Settings → Help make it better** in the app, or [open an issue](../../issues/new/choose).
+
 ## License
 
 [MIT](LICENSE). No warranty: use it at your own risk.

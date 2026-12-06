@@ -1,0 +1,16 @@
+name: Suggest an idea
+description: A feature you'd like, or a way to make the app better.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      placeholder: "A way to change the scroll speed per app."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you do?
+      description: The reason helps find the best way to build it.
