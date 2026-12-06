@@ -15,6 +15,7 @@ public sealed class Settings
     public int BatteryWarnAt { get; set; } = 20;      // 5-50 %
     public int BatteryRemindHours { get; set; } = 4;  // 1, 4, 24, or 0 = only once
     public string HomeLayout { get; set; } = "cards"; // Home page look: "cards" or "desk"
+    public bool TutorialSeen { get; set; }            // the guided tour has been finished or skipped
     public List<KeyRule> Rules { get; set; } = new();
 
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicMouseApp");
@@ -68,6 +69,7 @@ static class Program
     {
         var r = KeyRules.Add(new(), new KeyRule { Type = "swap", A = "lopt", B = "lcmd" });
         engine.S.Rules = KeyRules.Add(r, new KeyRule { Type = "swap", A = "ropt", B = "rcmd" });
+        engine.S.TutorialSeen = true; // the tour gets its own pictures below
         var f = new MainForm(engine, new KeyboardBattery()) { StartPosition = FormStartPosition.Manual, Location = new Point(-5000, 0) };
         f.Show();
         for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(50); } // let the battery reading arrive
@@ -90,6 +92,8 @@ static class Program
         var layout = engine.S.HomeLayout;
         engine.S.HomeLayout = HomeLayouts.IsDesk(layout) ? "cards" : "desk"; // the other Home layout too
         f.Go("home"); Save(f, "home-other"); engine.S.HomeLayout = layout;
+        f.StartTour(); // every tour step (never ended here: ending saves the settings)
+        for (int i = 0; i < Tour.Steps.Length; i++) { f.CurrentTour!.Show(i); Save(f.CurrentTour, $"tour{i + 1}"); } // the tour layer alone: DrawToBitmap gets the stacking order wrong
         var t = new TrayPopup(f) { Location = new Point(-5000, 0) };
         t.Show(); Save(t, "tray"); t.Dispose();
         f.Quit();

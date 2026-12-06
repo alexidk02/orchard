@@ -298,6 +298,11 @@ public static class SelfTest
         Check(!BatteryAlert.Due(5, 20, true, t0, t0.AddDays(30), 0), "low battery: 'only once' never reminds");
         Check(!HomeLayouts.IsDesk(null) && !HomeLayouts.IsDesk("weird") && HomeLayouts.IsDesk("desk"), "home layout: only 'desk' means desk");
         Check(new Settings().HomeLayout == "cards" && Settings.Parse("{}").HomeLayout == "cards", "home layout: cards by default and for old settings files");
+        Check(!new Settings().TutorialSeen && !Settings.Parse("{}").TutorialSeen && Settings.Parse("{\"TutorialSeen\":true}").TutorialSeen, "tour: not seen by default or in old settings files; seen is kept");
+        Check(Tour.Steps.Length == 9 && Tour.Steps[^1].Target == "coffee", "tour: nine steps, ending on the coffee button");
+        Check(Tour.Steps.All(s => s.Page is null or "home" or "mouse" or "remap" or "keytest" or "settings"), "tour: every step opens a real page");
+        Check(Tour.Steps.All(s => s.Target == null || Tour.Targets.Contains(s.Target)), "tour: every lit-up part is one the window knows");
+        Check(Tour.Steps.All(s => s.Title != "" && s.Text != ""), "tour: every step has a title and text");
         var ico = Path.Combine(Path.GetTempPath(), "mm-selftest.ico");
         AppIconFile.Write(ico);
         bool icoOk = true;

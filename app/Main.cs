@@ -29,6 +29,8 @@ sealed class MainForm : Form
     }
     readonly NotifyIcon tray;
     Page? page;
+    Control statusBox = null!, coffeeButton = null!;
+    TourOverlay? tour;
     DateTime? warned; // last low-battery warning; cleared once the level is back above the limit
     readonly System.Windows.Forms.Timer remindTimer = new() { Interval = 5 * 60 * 1000 }; // reminders (the keyboard reports only on change)
     bool quitting;
@@ -77,6 +79,7 @@ sealed class MainForm : Form
         batt.Font = new Font("Segoe UI Semibold", 9.75f); batt.BackColor = keysState.BackColor = Theme.Bg; keysState.Font = Fonts.Hint; keysState.ForeColor = Theme.Sub;
         box.Controls.Add(batt); box.Controls.Add(keysState);
         side.Controls.Add(box); side.Controls.Add(coffee);
+        statusBox = box; coffeeButton = coffee;
 
         // Engine and battery news: refresh the sidebar and the page.
         E.ActiveChanged += _ => Changed();                      // UI thread
@@ -156,6 +159,51 @@ sealed class MainForm : Form
         UpdateTesting();
     }
     public void Quit() { quitting = true; Close(); }
+
+    // Guided tour (Tour.cs): starts the first time the window really shows (not the invisible --hidden start).
+    protected override void OnVisibleChanged(EventArgs a)
+    {
+        base.OnVisibleChanged(a);
+        if (Visible && Opacity >= 1 && !E.S.TutorialSeen && tour == null) BeginInvoke(StartTour);
+    }
+    public void StartTour()
+    {
+        if (tour != null) return;
+        tour = new TourOverlay(this) { Bounds = ClientRectangle, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+        Controls.Add(tour); tour.BringToFront();
+        if (!Visible) ShowMe();
+        tour.Show(0);
+    }
+    /// Skip or Done: the tour counts as seen and never starts by itself again.
+    public void EndTour()
+    {
+        if (tour == null) return;
+        Controls.Remove(tour); tour.Dispose(); tour = null;
+        E.S.TutorialSeen = true; E.S.Save();
+        Go("home");
+    }
+    public TourOverlay? CurrentTour => tour;
+    /// Where a tour target is, in window client coordinates.
+    public Rectangle TargetRect(string target)
+    {
+        Rectangle Of(Control c) => RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+        return target switch
+        {
+            "page" => host.Bounds,
+            "status" => Of(statusBox),
+            "coffee" => Of(coffeeButton),
+            _ when target.StartsWith("nav:") && nav.TryGetValue(target[4..], out var n) => Of(n),
+            _ => throw new ArgumentException("unknown tour target " + target),
+        };
+    }
+    /// A picture of the window as it is now (sidebar and page), for the tour to dim.
+    public Bitmap Snapshot()
+    {
+        var b = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height)); // minimized windows have no size
+        side.DrawToBitmap(b, side.Bounds);
+        host.DrawToBitmap(b, host.Bounds);
+        return b;
+    }
 
     protected override void OnHandleCreated(EventArgs a) { base.OnHandleCreated(a); Theme.DarkTitleBar(Handle); }
     protected override void OnFormClosing(FormClosingEventArgs a)
@@ -696,6 +744,7 @@ sealed class SettingsPage : Page
 
         var e = NewCard(X0 + Half + S(20), y, Half, "About");
         int aboutY = ButtonRow(e, CardTop(e), MainForm.AppName, "Free and open source (MIT licence). Nothing you type or click is recorded or sent anywhere. Settings stay in your AppData folder.", Btn("Open settings folder", MainForm.OpenSettingsFolder));
+        aboutY = ButtonRow(e, aboutY, "Tour of the app", "Shows where everything is, like the first time.", Btn("Show the tutorial again", M.StartTour));
         L(e, "Not made by or affiliated with Apple. Magic Mouse and Magic Keyboard are trademarks of Apple Inc.", Fonts.Small, Theme.Sub, S(22), aboutY + S(12), e.Width - S(44));
         e.Height = w.Height;
         FitHeight();
