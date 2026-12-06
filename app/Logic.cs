@@ -13,23 +13,138 @@ public sealed class WheelScaler
     }
 }
 
-public enum ClickAct { Pass, MiddleDown, MiddleUp }
-
-/// Ctrl + left click on the Magic Mouse becomes a middle click. The matching left-up is turned into middle-up
-/// even if Ctrl was released first, so no button is left stuck.
-public sealed class CtrlClick
+/// A click shortcut on the Magic Mouse: hold these keys + click this button -> do this.
+public sealed class ClickRule
 {
-    bool active;
-    public ClickAct LeftDown(bool enabled, bool ctrl, bool magic)
+    public bool Enabled { get; set; } = true;
+    public List<int> Hold { get; set; } = new();     // virtual keys, modifiers as one (ClickShortcuts.Norm)
+    public string Button { get; set; } = "left";     // left | right (the side of the mouse)
+    public string Action { get; set; } = "middle";   // middle | back | forward | left | right | double | keys
+    public List<int> Keys { get; set; } = new();     // for "keys": the combo to press
+    public static ClickRule CtrlMiddle() => new() { Hold = new() { 0x11 } };
+}
+
+/// One input to send: a mouse event (Flags, Data) or a key (Vk, Up).
+public readonly record struct ClickOut(bool IsKey, uint Flags, int Data, int Vk, bool Up)
+{
+    public const uint LEFTDOWN = 0x2, LEFTUP = 0x4, RIGHTDOWN = 0x8, RIGHTUP = 0x10, MIDDLEDOWN = 0x20, MIDDLEUP = 0x40, XDOWN = 0x80, XUP = 0x100;
+    public static ClickOut Mouse(uint flags, int data = 0) => new(false, flags, data, 0, false);
+    public static ClickOut Key(int vk, bool up) => new(true, 0, 0, vk, up);
+}
+
+public static class ClickShortcuts
+{
+    public const int Ctrl = 0x11, Shift = 0x10, Alt = 0x12, Win = 0x5B, Mask = 0xE8; // 0xE8: unassigned key, pressed so Win/Alt let go alone open nothing
+    public static readonly int[] Modifiers = { Ctrl, Shift, Alt, Win };
+
+    /// Left and right Ctrl/Shift/Alt/Win count as one key.
+    public static int Norm(int vk) => vk switch { 0xA0 or 0xA1 => Shift, 0xA2 or 0xA3 => Ctrl, 0xA4 or 0xA5 => Alt, 0x5C => Win, _ => vk };
+
+    /// Modifiers first (Ctrl, Shift, Alt, Win), then the other keys in the order given; no repeats.
+    public static List<int> Sort(List<int> keys)
     {
-        if (enabled && ctrl && magic) { active = true; return ClickAct.MiddleDown; }
-        return ClickAct.Pass;
+        var k = keys.Select(Norm).Distinct().ToList();
+        return Modifiers.Where(k.Contains).Concat(k.Where(v => !Modifiers.Contains(v))).ToList();
     }
-    public ClickAct LeftUp()
+
+    /// The first switched-on rule for this button whose modifiers are exactly the ones held and whose other keys are all held.
+    /// A plain left click is never taken over, so the mouse can't be made unusable.
+    public static ClickRule? Match(List<ClickRule> rules, string button, Func<int, bool> held) =>
+        rules.FirstOrDefault(r => r.Enabled && r.Button == button && !(r.Hold.Count == 0 && button == "left")
+            && Modifiers.All(m => held(m) == r.Hold.Contains(m)) && r.Hold.Where(k => !Modifiers.Contains(k)).All(held));
+
+    public static string KeyName(int vk) => vk switch
     {
-        if (!active) return ClickAct.Pass;
-        active = false;
-        return ClickAct.MiddleUp;
+        Ctrl => "Ctrl", Shift => "Shift", Alt => "Alt", Win => "Win",
+        >= 0x30 and <= 0x39 or >= 0x41 and <= 0x5A => ((char)vk).ToString(),
+        >= 0x70 and <= 0x87 => "F" + (vk - 0x6F),
+        0x20 => "Space", 0x0D => "Enter", 0x09 => "Tab", 0x1B => "Esc", 0x08 => "Backspace", 0x2E => "Delete", 0x2D => "Insert",
+        0x24 => "Home", 0x23 => "End", 0x21 => "Page Up", 0x22 => "Page Down", 0x25 => "←", 0x26 => "↑", 0x27 => "→", 0x28 => "↓",
+        0x2C => "Print Screen", 0x14 => "Caps Lock", 0xAD => "Mute", 0xAE => "Volume down", 0xAF => "Volume up",
+        0xB0 => "Next track", 0xB1 => "Previous track", 0xB3 => "Play/Pause",
+        0xBA => ";", 0xBB => "=", 0xBC => ",", 0xBD => "-", 0xBE => ".", 0xBF => "/", 0xC0 => "`", 0xDB => "[", 0xDC => "\\", 0xDD => "]", 0xDE => "'",
+        _ => $"Key {vk:X2}",
+    };
+    public static string Combo(IEnumerable<int> keys) => string.Join(" + ", keys.Select(KeyName));
+
+    public static string Describe(ClickRule r) => (r.Hold.Count > 0 ? Combo(r.Hold) + " + " : "") + r.Button + " click";
+    public static readonly (string id, string text)[] Actions =
+        { ("middle", "Middle click"), ("back", "Back"), ("forward", "Forward"), ("right", "Right click"), ("left", "Left click"), ("double", "Double click"), ("keys", "Press keys") };
+    /// One line for Home: the single shortcut in words, or how many there are.
+    public static string Summary(bool on, List<ClickRule> rules)
+    {
+        var live = rules.Where(r => r.Enabled).ToList();
+        if (!on || live.Count == 0) return "Click shortcuts off";
+        return live.Count == 1 ? Describe(live[0]) + " = " + ActionText(live[0]).ToLowerInvariant().Replace("keys: ", "") : live.Count + " click shortcuts";
+    }
+    public static string ActionText(ClickRule r) => r.Action == "keys"
+        ? (r.Keys.Count > 0 ? "Keys: " + Combo(r.Keys) : "Keys: (none yet)")
+        : Actions.FirstOrDefault(a => a.id == r.Action).text ?? r.Action;
+}
+
+/// Turns Magic Mouse button presses into shortcut actions. What a press started is remembered per button,
+/// so its release finishes the same action even if the keys were let go first (no stuck buttons).
+public sealed class ClickMapper
+{
+    readonly List<ClickOut>?[] pendingUp = new List<ClickOut>?[2];
+
+    /// null = let the press through untouched.
+    public List<ClickOut>? Down(bool rightSide, List<ClickRule> rules, bool swap, Func<int, bool> held)
+    {
+        int i = rightSide ? 1 : 0;
+        List<ClickOut> down = new(), up = new();
+        if (ClickShortcuts.Match(rules, rightSide ? "right" : "left", held) is ClickRule r)
+        {
+            if (held(ClickShortcuts.Win) || held(ClickShortcuts.Alt)) Mask(down);
+            Plan(r, held, down, up);
+        }
+        else if (swap) Button(rightSide ? "left" : "right", down, up);
+        else return null;
+        pendingUp[i] = up;
+        return down;
+    }
+
+    /// null = let the release through untouched.
+    public List<ClickOut>? Up(bool rightSide)
+    {
+        int i = rightSide ? 1 : 0;
+        var u = pendingUp[i]; pendingUp[i] = null;
+        return u;
+    }
+
+    static void Mask(List<ClickOut> o) { o.Add(ClickOut.Key(ClickShortcuts.Mask, false)); o.Add(ClickOut.Key(ClickShortcuts.Mask, true)); }
+
+    static void Button(string b, List<ClickOut> down, List<ClickOut> up)
+    {
+        var (d, u, data) = b switch
+        {
+            "right" => (ClickOut.RIGHTDOWN, ClickOut.RIGHTUP, 0),
+            "middle" => (ClickOut.MIDDLEDOWN, ClickOut.MIDDLEUP, 0),
+            "back" => (ClickOut.XDOWN, ClickOut.XUP, 1),
+            "forward" => (ClickOut.XDOWN, ClickOut.XUP, 2),
+            _ => (ClickOut.LEFTDOWN, ClickOut.LEFTUP, 0),
+        };
+        down.Add(ClickOut.Mouse(d, data)); up.Add(ClickOut.Mouse(u, data));
+    }
+
+    static void Plan(ClickRule r, Func<int, bool> held, List<ClickOut> down, List<ClickOut> up)
+    {
+        switch (r.Action)
+        {
+            case "double":
+                for (int n = 0; n < 2; n++) { down.Add(ClickOut.Mouse(ClickOut.LEFTDOWN)); down.Add(ClickOut.Mouse(ClickOut.LEFTUP)); }
+                break;
+            case "keys":
+                // The held trigger keys would join the combo (Alt + Ctrl + W), so they are let go for it and held again after.
+                var lift = ClickShortcuts.Modifiers.Where(m => held(m) && !r.Keys.Contains(m)).ToList();
+                foreach (var m in lift) down.Add(ClickOut.Key(m, true));
+                foreach (var k in r.Keys) down.Add(ClickOut.Key(k, false));
+                foreach (var k in Enumerable.Reverse(r.Keys)) down.Add(ClickOut.Key(k, true));
+                foreach (var m in lift) down.Add(ClickOut.Key(m, false));
+                if (lift.Contains(ClickShortcuts.Win) || lift.Contains(ClickShortcuts.Alt)) Mask(down);
+                break;
+            default: Button(r.Action, down, up); break;
+        }
     }
 }
 
@@ -218,14 +333,43 @@ public static class SelfTest
         sum = 0; for (int i = 0; i < 4; i++) sum += w.Scale(-1, 0.25, false);
         Check(sum == -1, "negative fractions accumulate too");
 
-        var c = new CtrlClick();
-        Check(c.LeftDown(true, true, true) == ClickAct.MiddleDown, "ctrl+click on Magic Mouse -> middle down");
-        Check(c.LeftUp() == ClickAct.MiddleUp, "its release -> middle up");
-        Check(c.LeftUp() == ClickAct.Pass, "a second release passes through");
-        Check(c.LeftDown(true, false, true) == ClickAct.Pass, "plain click passes");
-        Check(c.LeftUp() == ClickAct.Pass, "plain release passes");
-        Check(c.LeftDown(true, true, false) == ClickAct.Pass, "ctrl+click on another mouse passes");
-        Check(c.LeftDown(false, true, true) == ClickAct.Pass, "feature off passes");
+        // Click shortcuts (Magic Mouse): hold keys + left/right click -> an action.
+        const int CTRL = 0x11, SHIFT = 0x10, ALT = 0x12, WIN = 0x5B;
+        static Func<int, bool> Held(params int[] k) => v => k.Contains(v);
+        var ctrlMid = ClickRule.CtrlMiddle();
+        var shiftBack = new ClickRule { Hold = new() { CTRL, SHIFT }, Action = "back" };
+        var altKeys = new ClickRule { Hold = new() { ALT }, Button = "right", Action = "keys", Keys = new() { CTRL, 0x57 } };
+        var crules = new List<ClickRule> { ctrlMid, shiftBack, altKeys };
+        Check(ClickShortcuts.Norm(0xA2) == CTRL && ClickShortcuts.Norm(0xA5) == ALT && ClickShortcuts.Norm(0x5C) == WIN && ClickShortcuts.Norm(0xA1) == SHIFT && ClickShortcuts.Norm(0x41) == 0x41, "click keys: left/right modifiers count as one");
+        Check(ClickShortcuts.Match(crules, "left", Held(CTRL)) == ctrlMid, "click: Ctrl + left matches the Ctrl rule");
+        Check(ClickShortcuts.Match(crules, "left", Held(CTRL, SHIFT)) == shiftBack, "click: Ctrl + Shift picks the exact rule, not the Ctrl one");
+        Check(ClickShortcuts.Match(crules, "left", Held()) == null && ClickShortcuts.Match(crules, "right", Held(CTRL)) == null, "click: plain clicks and other buttons pass");
+        Check(ClickShortcuts.Match(crules, "left", Held(CTRL, 0x41)) == ctrlMid, "click: a held letter that no rule names does not block");
+        Check(ClickShortcuts.Match(new() { new ClickRule { Hold = new() { CTRL, 0x5A }, Action = "back" } }, "left", Held(CTRL)) == null, "click: a rule's letter must be held too");
+        Check(ClickShortcuts.Match(new() { new ClickRule { Hold = new() { CTRL }, Enabled = false } }, "left", Held(CTRL)) == null, "click: switched-off rule is skipped");
+        Check(ClickShortcuts.Match(new() { new ClickRule { Hold = new(), Action = "back" } }, "left", Held()) == null, "click: a plain left click can never be taken over");
+        Check(ClickShortcuts.Match(new() { new ClickRule { Hold = new(), Button = "right", Action = "back" } }, "right", Held()) != null, "click: a plain right click can");
+
+        var cm = new ClickMapper();
+        var dn = cm.Down(false, crules, false, Held(CTRL));
+        Check(dn != null && dn.SequenceEqual(new[] { ClickOut.Mouse(ClickOut.MIDDLEDOWN) }), "click: Ctrl + left -> middle down");
+        Check(cm.Up(false)!.SequenceEqual(new[] { ClickOut.Mouse(ClickOut.MIDDLEUP) }), "click: its release -> middle up, even with Ctrl let go");
+        Check(cm.Up(false) == null && cm.Down(false, crules, false, Held()) == null && cm.Up(false) == null, "click: plain click and release pass untouched");
+        Check(cm.Down(false, crules, true, Held())!.SequenceEqual(new[] { ClickOut.Mouse(ClickOut.RIGHTDOWN) }) && cm.Up(false)!.SequenceEqual(new[] { ClickOut.Mouse(ClickOut.RIGHTUP) }), "click: swapped buttons, left side gives right click");
+        Check(cm.Down(false, crules, false, Held(CTRL, SHIFT))!.SequenceEqual(new[] { ClickOut.Mouse(ClickOut.XDOWN, 1) }) && cm.Up(false)!.SequenceEqual(new[] { ClickOut.Mouse(ClickOut.XUP, 1) }), "click: back is mouse button 4");
+        var keysOut = cm.Down(true, crules, false, Held(ALT))!;
+        Check(keysOut.SequenceEqual(new[] { ClickOut.Key(0xE8, false), ClickOut.Key(0xE8, true), ClickOut.Key(ALT, true), ClickOut.Key(CTRL, false), ClickOut.Key(0x57, false), ClickOut.Key(0x57, true), ClickOut.Key(CTRL, true), ClickOut.Key(ALT, false), ClickOut.Key(0xE8, false), ClickOut.Key(0xE8, true) }),
+            "click: Alt + right -> Ctrl+W typed without Alt, Alt held again after, menu bar kept shut");
+        Check(cm.Up(true)!.Count == 0, "click: the keys rule's release is swallowed");
+        var dbl = cm.Down(false, new() { new ClickRule { Hold = new() { SHIFT }, Action = "double" } }, false, Held(SHIFT))!;
+        Check(dbl.Count == 4 && dbl[0] == ClickOut.Mouse(ClickOut.LEFTDOWN) && dbl[3] == ClickOut.Mouse(ClickOut.LEFTUP) && cm.Up(false)!.Count == 0, "click: double click is two full clicks");
+        Check(cm.Down(false, new() { new ClickRule { Hold = new() { WIN }, Action = "middle" } }, false, Held(WIN))!.First() == ClickOut.Key(0xE8, false), "click: with Win held, a mask key stops the Start menu opening");
+        cm.Up(false);
+        Check(ClickShortcuts.Describe(shiftBack) == "Ctrl + Shift + left click" && ClickShortcuts.ActionText(altKeys) == "Keys: Ctrl + W" && ClickShortcuts.ActionText(ctrlMid) == "Middle click", "click: rules read in plain words");
+        Check(ClickShortcuts.Summary(true, new() { ctrlMid }) == "Ctrl + left click = middle click" && ClickShortcuts.Summary(true, crules) == "3 click shortcuts"
+            && ClickShortcuts.Summary(false, crules) == "Click shortcuts off" && ClickShortcuts.Summary(true, new()) == "Click shortcuts off", "click: Home summary line");
+        Check(ClickShortcuts.Sort(new() { 0x57, ALT, CTRL }).SequenceEqual(new[] { CTRL, ALT, 0x57 }), "click keys: modifiers first, in Ctrl Shift Alt Win order");
+        Check(Settings.Parse("{}").ClickRules.Single().Hold.SequenceEqual(new[] { CTRL }) && Settings.Parse("{\"ClickRules\":null}").ClickRules.Count == 1 && Settings.Parse("{\"ClickRules\":[]}").ClickRules.Count == 0 && !Settings.Parse("{}").SwapButtons, "click: old settings get Ctrl + click = middle click; an emptied list stays empty");
 
         Check(DeviceName.IsMagicMouse(@"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&0323&Col01#9&644d8e0"), "BT Magic Mouse path");
         Check(DeviceName.IsMagicMouse(@"\\?\HID#VID_05AC&PID_0323&MI_01&Col01#8&1"), "USB Magic Mouse path");

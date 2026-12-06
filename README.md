@@ -9,7 +9,8 @@ A small Windows tray app for the **Apple Magic Mouse and Magic Keyboard**. It ma
 **Magic Mouse**
 - Its own pointer speed and "enhance pointer precision", separate from your other mice (it switches as soon as one moves)
 - Scroll speed and reverse scrolling
-- Ctrl + click = middle click
+- Click shortcuts: hold any keys and click to get a middle click, Back, Forward, a double click or any key combo (Ctrl + click = middle click to start)
+- Swap left and right click, for left hands
 
 **Magic Keyboard**
 - Remap keys by drag and drop, for example swap option and command to get the PC order Ctrl, Win, Alt

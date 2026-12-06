@@ -36,7 +36,8 @@ sealed class MainForm : Form
     bool quitting;
 
     int S(float v) => (int)Math.Round(v * DeviceDpi / 96f);
-    public int ContentWidth => S(1360 - 232);
+    bool narrow;
+    public int ContentWidth => S(1360 - 232) - (narrow ? SystemInformation.VerticalScrollBarWidth : 0);
 
     public MainForm(Engine engine, KeyboardBattery battery)
     {
@@ -111,7 +112,7 @@ sealed class MainForm : Form
             layer = new FadeLayer(HostShot()) { Bounds = host.Bounds };
             Controls.Add(layer); layer.BringToFront(); layer.Update(); // covers the page while the new one is built
         }
-        page = id switch
+        Page Make() => id switch
         {
             "mouse" => new MousePage(this),
             "remap" => new RemapPage(this),
@@ -119,6 +120,9 @@ sealed class MainForm : Form
             "settings" => new SettingsPage(this),
             _ => new HomePage(this),
         };
+        narrow = false;
+        page = Make();
+        if (page.Height > host.ClientSize.Height) { page.Dispose(); narrow = true; page = Make(); } // taller than the window: leave room for the scrollbar, so no sideways one appears
         page.Id = id;
         host.SuspendLayout();
         host.Controls.Add(page);
@@ -385,7 +389,7 @@ sealed class HomePage : Page
                 : $"{(rules.Count == 1 ? "1 key change" : $"{rules.Count} key changes")}{(St.KeyChangesEnabled ? "" : " (paused)")}: {string.Join(", ", rules.Take(2).Select(RemapText.Title))}{(rules.Count > 2 ? ", …" : "")}";
         }
     }
-    string MouseSummary => $"Speed {St.PointerSpeed} · Scroll {St.ScrollPercent}% · Precision {(St.EnhancePrecision ? "on" : "off")}{(St.CtrlClickMiddle ? " · Ctrl + click = middle click" : "")}";
+    string MouseSummary => $"Speed {St.PointerSpeed} · Scroll {St.ScrollPercent}% · Precision {(St.EnhancePrecision ? "on" : "off")}{" · " + ClickShortcuts.Summary(St.CtrlClickMiddle, St.ClickRules)}";
 
     public HomePage(MainForm m) : base(m)
     {
@@ -455,7 +459,7 @@ sealed class HomePage : Page
         }
         int infoY = artH + S(106);
         var mc = Device(X0, false, "Magic Mouse", MouseState, MouseColor);
-        Chips(mc, infoY, new[] { $"Speed {St.PointerSpeed}", $"Scroll {St.ScrollPercent}%", St.CtrlClickMiddle ? "Ctrl + click = middle click" : "Middle click off" });
+        Chips(mc, infoY, new[] { $"Speed {St.PointerSpeed}", $"Scroll {St.ScrollPercent}%", ClickShortcuts.Summary(St.CtrlClickMiddle, St.ClickRules) });
         Buttons(mc, infoY + S(46), Btn("Mouse settings", () => M.Go("mouse")));
 
         var kc = Device(X0 + Half + S(20), true, "Magic Keyboard", KeyboardState, KeyboardColor);
@@ -482,7 +486,7 @@ sealed class HomePage : Page
     {
         ("Key changes", St.KeyChangesEnabled, v => { St.KeyChangesEnabled = v; M.Save(); }),
         ("Reverse scrolling", St.InvertScroll, v => { St.InvertScroll = v; M.Save(); }),
-        ("Middle click", St.CtrlClickMiddle, v => { St.CtrlClickMiddle = v; M.Save(); }),
+        ("Click shortcuts", St.CtrlClickMiddle, v => { St.CtrlClickMiddle = v; M.Save(); }),
     };
 
     /// Layout B: both devices on one wide "desk" banner, summaries and switches in three cards below.
@@ -548,13 +552,51 @@ sealed class MousePage : Page
         int cy = SliderRow(c, CardTop(c), "Speed", 25, 400, 25, s.ScrollPercent, v => $"{v}%", "Slower", "Faster", v => { s.ScrollPercent = v; Save(); });
         cy = ToggleRow(c, cy, "Reverse direction", "Content moves the other way, like a Mac", s.InvertScroll, v => { s.InvertScroll = v; Save(); }, line: false);
 
-        var d = NewCard(X0 + Half + S(20), y, Half, "Clicks");
-        int dy = ToggleRow(d, CardTop(d), "Middle click", "Hold Ctrl (control) and click, for new tabs", s.CtrlClickMiddle, v => { s.CtrlClickMiddle = v; Save(); });
-        var note = L(d, "Clicking the middle of the mouse itself would need a driver, so Ctrl + click stands in. Other mice keep their own middle button.", Fonts.Hint, Theme.Sub, S(22), dy + S(14), d.Width - S(44));
-        dy = note.Bottom + S(14);
+        var d = NewCard(X0 + Half + S(20), y, Half, "Buttons");
+        int dy = ToggleRow(d, CardTop(d), "Swap left and right click", "For left hands. Only the Magic Mouse; other mice stay as they are", s.SwapButtons, v => { s.SwapButtons = v; Save(); });
+        dy = ToggleRow(d, dy, "Click shortcuts", "Hold keys and click to do more (list below)", s.CtrlClickMiddle, v => { s.CtrlClickMiddle = v; Save(); }, line: false);
         c.Height = d.Height = Math.Max(cy, dy) + S(8);
-        L(this, "Your Windows mouse settings come back when you quit the app.", Fonts.Small, Theme.Sub, X0, c.Bottom + S(16));
+        y = c.Bottom + S(20);
+
+        var e = NewCard(X0, y, Inner, "Click shortcuts");
+        var add = Btn("+ Add shortcut", () => Edit(null));
+        add.Location = new Point(e.Width - S(22) - add.PreferredSize.Width, S(10)); e.Controls.Add(add);
+        int ey = CardTop(e);
+        if (s.ClickRules.Count == 0)
+            ey = L(e, "No shortcuts yet. Add one, like Ctrl + click for a middle click.", Fonts.Hint, Theme.Sub, S(22), ey + S(8)).Bottom + S(16);
+        foreach (var r in s.ClickRules)
+        {
+            var rule = r;
+            var t = L(e, ClickShortcuts.Describe(r), Fonts.RowB, r.Enabled ? Theme.Text : Theme.Sub, S(22), ey + S(15));
+            var arrow = L(e, "→", Fonts.Row, Theme.Sub, Math.Max(S(300), t.Right + S(16)), ey + S(15));
+            var act = L(e, ClickShortcuts.ActionText(r), Fonts.Row, r.Enabled ? Theme.AccentText : Theme.Sub, arrow.Right + S(16), ey + S(15));
+            var x = new PillButton { Quiet = true, Text = "×", Font = new Font("Segoe UI", 13f), ForeColor = Theme.Sub, Size = new Size(S(34), S(34)), AccessibleName = "Remove: " + ClickShortcuts.Describe(r) };
+            x.Location = new Point(e.Width - S(22) - x.Width, ey + S(9));
+            x.Click += (_, _) => { s.ClickRules = s.ClickRules.Where(q => q != rule).ToList(); Save(); M.Go("mouse"); };
+            var edit = Btn("Edit", () => Edit(rule));
+            edit.Location = new Point(x.Left - S(10) - edit.PreferredSize.Width, ey + S(8));
+            var on = new Toggle(r.Enabled, (r.Enabled ? "Turn off: " : "Turn on: ") + ClickShortcuts.Describe(r)) { Size = new Size(S(44), S(26)), BackColor = Theme.Card };
+            on.Location = new Point(edit.Left - S(18) - on.Width, ey + S(13));
+            on.CheckedChanged += (_, _) => { rule.Enabled = on.Checked; Save(); BeginInvoke(() => M.Go("mouse")); };
+            foreach (var l in new[] { t, arrow, act }) { l.Cursor = Cursors.Hand; l.Click += (_, _) => Edit(rule); }
+            e.Controls.AddRange(new Control[] { x, edit, on });
+            ey += S(52);
+            Sep(e, ey);
+        }
+        L(e, "Only on the Magic Mouse. Ctrl + Alt + K pauses these together with the key changes. Clicking the middle of the mouse itself would need a driver, so a shortcut stands in.", Fonts.Hint, Theme.Sub, S(22), ey + S(14), e.Width - S(44));
+        e.Height = e.Controls.Cast<Control>().Max(k => k.Bottom) + S(18);
+        L(this, "Your Windows mouse settings come back when you quit the app.", Fonts.Small, Theme.Sub, X0, e.Bottom + S(16));
         FitHeight();
+    }
+
+    void Edit(ClickRule? rule)
+    {
+        using var dlg = new ShortcutDialog(rule);
+        if (dlg.ShowDialog(M) != DialogResult.OK) return;
+        var list = St.ClickRules.ToList(); // a new list: the hook thread may be reading the old one
+        int i = rule == null ? -1 : list.IndexOf(rule);
+        if (i >= 0) list[i] = dlg.Rule; else list.Add(dlg.Rule);
+        St.ClickRules = list; Save(); M.Go("mouse");
     }
     // Sliders save without rebuilding the page (a rebuild would drop the drag).
     void Save() { E.S.Save(); E.Reapply(); }

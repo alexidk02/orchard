@@ -11,7 +11,10 @@ public sealed class Engine : NativeWindow, IDisposable
     public bool MagicActive => magicActive;
 
     readonly WheelScaler vWheel = new(), hWheel = new();
-    readonly CtrlClick click = new();
+    readonly ClickMapper clicks = new();
+    static readonly List<ClickRule> NoClickRules = new();
+    // Keys held as Windows sees them (modifiers as one, ClickShortcuts.Norm), for click shortcuts; hook thread only.
+    readonly bool[] held = new bool[256];
     readonly Dictionary<IntPtr, bool> isMagic = new();
     readonly HookProc proc;
     IntPtr hook;
@@ -202,14 +205,17 @@ public sealed class Engine : NativeWindow, IDisposable
             // Fail safe: if the sender thread is stuck (queue backing up), stop rewriting and let input through untouched.
             if (!injected && outbox.Count < 16)
             {
-                if (msg == WM_LBUTTONDOWN)
+                if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN)
                 {
-                    bool ctrl = ctrlDown;
-                    if (click.LeftDown(S.CtrlClickMiddle, ctrl, magicActive) == ClickAct.MiddleDown) { outbox.Add(Mouse(MOUSEEVENTF_MIDDLEDOWN, 0)); return 1; }
+                    // Click shortcuts and the left/right swap: Magic Mouse only, and paused with the key changes (Ctrl+Alt+K).
+                    var outs = magicActive && S.KeyChangesEnabled
+                        ? clicks.Down(msg == WM_RBUTTONDOWN, S.CtrlClickMiddle ? S.ClickRules : NoClickRules, S.SwapButtons, vk => held[vk])
+                        : null;
+                    if (outs != null) { foreach (var o in outs) outbox.Add(o.IsKey ? Key(o.Vk, o.Up) : Mouse(o.Flags, o.Data)); return 1; }
                 }
-                else if (msg == WM_LBUTTONUP)
+                else if (msg is WM_LBUTTONUP or WM_RBUTTONUP)
                 {
-                    if (click.LeftUp() == ClickAct.MiddleUp) { outbox.Add(Mouse(MOUSEEVENTF_MIDDLEUP, 0)); return 1; }
+                    if (clicks.Up(msg == WM_RBUTTONUP) is List<ClickOut> outs) { foreach (var o in outs) outbox.Add(o.IsKey ? Key(o.Vk, o.Up) : Mouse(o.Flags, o.Data)); return 1; }
                 }
                 else if ((msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL) && magicActive
                          && (S.ScrollPercent != 100 || S.InvertScroll))
@@ -246,6 +252,7 @@ public sealed class Engine : NativeWindow, IDisposable
                 }
             }
             if (vk is 0x11 or 0xA2 or 0xA3) { if (down) ctrlDown = true; else if (up) ctrlDown = false; }
+            if (vk is > 0 and < 256) { int n = ClickShortcuts.Norm(vk); if (down) held[n] = true; else if (up) held[n] = false; }
             if (vk is 0x12 or 0xA4 or 0xA5) { if (down) altDown = true; else if (up) altDown = false; }
         }
         return CallNextHookEx(khook, code, wParam, lParam);
@@ -257,6 +264,7 @@ public sealed class Engine : NativeWindow, IDisposable
         if (!Reachable(front))
         {
             var ups = keys.ReleaseAll();
+            Array.Clear(held); // key-ups get lost behind admin windows and the secure desktop
             if (ups.Count > 0) { pendingUps.AddRange(ups); Log($"admin window or secure desktop: {ups.Count} held key(s) released once a normal window is back"); }
         }
         else if (pendingUps.Count > 0)
@@ -310,7 +318,7 @@ public sealed class Engine : NativeWindow, IDisposable
     }
 
     // ---- Win32 ----
-    const int WH_MOUSE_LL = 14, WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105, WM_QUIT = 0x12, WM_INPUT = 0xFF, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEWHEEL = 0x20A, WM_MOUSEHWHEEL = 0x20E;
+    const int WH_MOUSE_LL = 14, WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105, WM_QUIT = 0x12, WM_INPUT = 0xFF, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_RBUTTONDOWN = 0x204, WM_RBUTTONUP = 0x205, WM_MOUSEWHEEL = 0x20A, WM_MOUSEHWHEEL = 0x20E;
     const uint LLMHF_INJECTED = 1, RIDEV_INPUTSINK = 0x100, RID_HEADER = 0x10000005, RIM_TYPEMOUSE = 0, RIM_TYPEKEYBOARD = 1, RIDI_DEVICENAME = 0x20000007;
     const uint LLKHF_INJECTED = 0x10, INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, MAPVK_VK_TO_VSC_EX = 4;    const uint MOUSEEVENTF_MIDDLEDOWN = 0x20, MOUSEEVENTF_MIDDLEUP = 0x40, MOUSEEVENTF_WHEEL = 0x800, MOUSEEVENTF_HWHEEL = 0x1000;
     const int VK_CONTROL = 0x11;

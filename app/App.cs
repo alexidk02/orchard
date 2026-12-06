@@ -7,7 +7,9 @@ public sealed class Settings
     public bool EnhancePrecision { get; set; } = true;
     public int ScrollPercent { get; set; } = 100;    // 25-400
     public bool InvertScroll { get; set; }
-    public bool CtrlClickMiddle { get; set; } = true;
+    public bool CtrlClickMiddle { get; set; } = true;  // click shortcuts on/off (old name kept so settings files still load)
+    public List<ClickRule> ClickRules { get; set; } = new() { ClickRule.CtrlMiddle() }; // missing in old files: Ctrl + click = middle click
+    public bool SwapButtons { get; set; }             // Magic Mouse left and right click swapped
     public int? OtherSpeed { get; set; }             // other mice; null = take the Windows setting on first run
     public bool? OtherPrecision { get; set; }
     public bool KeyChangesEnabled { get; set; } = true; // Magic Keyboard key changes; Ctrl+Alt+K flips it
@@ -33,6 +35,8 @@ public sealed class Settings
         try { s = JsonSerializer.Deserialize<Settings>(json) ?? new(); } catch { return new(); }
         s.Rules ??= new();
         s.Rules.RemoveAll(r => r == null);
+        s.ClickRules ??= new() { ClickRule.CtrlMiddle() };
+        s.ClickRules.RemoveAll(r => r == null || r.Hold == null || r.Keys == null);
         return s;
     }
     public void Save()
@@ -70,6 +74,7 @@ static class Program
         var r = KeyRules.Add(new(), new KeyRule { Type = "swap", A = "lopt", B = "lcmd" });
         engine.S.Rules = KeyRules.Add(r, new KeyRule { Type = "swap", A = "ropt", B = "rcmd" });
         engine.S.TutorialSeen = true; // the tour gets its own pictures below
+        engine.S.ClickRules = new() { ClickRule.CtrlMiddle(), new ClickRule { Hold = new() { 0x11, 0x10 }, Action = "back" }, new ClickRule { Hold = new() { 0x12 }, Button = "right", Action = "keys", Keys = new() { 0x11, 0x57 }, Enabled = false } };
         var f = new MainForm(engine, new KeyboardBattery()) { StartPosition = FormStartPosition.Manual, Location = new Point(-5000, 0) };
         f.Show();
         for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(50); } // let the battery reading arrive
@@ -94,6 +99,10 @@ static class Program
         f.Go("home"); Save(f, "home-other"); engine.S.HomeLayout = layout;
         f.StartTour(); // every tour step (never ended here: ending saves the settings)
         for (int i = 0; i < Tour.Steps.Length; i++) { f.CurrentTour!.Show(i); Save(f.CurrentTour, $"tour{i + 1}"); } // the tour layer alone: DrawToBitmap gets the stacking order wrong
+        var dlg = new ShortcutDialog(engine.S.ClickRules[2]) { StartPosition = FormStartPosition.Manual, Location = new Point(-5000, 0) };
+        dlg.Show(); Save(dlg, "shortcut"); dlg.Dispose();
+        var dlg2 = new ShortcutDialog(new ClickRule { Hold = new() { 0x5A } }) { StartPosition = FormStartPosition.Manual, Location = new Point(-5000, 0) };
+        dlg2.Show(); Save(dlg2, "shortcut-warn"); dlg2.Dispose();
         var t = new TrayPopup(f) { Location = new Point(-5000, 0) };
         t.Show(); Save(t, "tray"); t.Dispose();
         f.Quit();
