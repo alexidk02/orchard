@@ -6,7 +6,8 @@ using Microsoft.Win32;
 
 static class Theme
 {
-    public static readonly bool Dark = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")?.GetValue("AppsUseLightTheme") is 0;
+    // MM_THEME=light/dark overrides the Windows setting (dev aid, for --shot pictures of both themes).
+    public static readonly bool Dark = Environment.GetEnvironmentVariable("MM_THEME") is string mt ? mt == "dark" : Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")?.GetValue("AppsUseLightTheme") is 0;
     static Color C(int rgb) => Color.FromArgb(255, Color.FromArgb(rgb));
     // Light values from the design canvas (Mouse & Keyboard app redesign); dark values made to match.
     public static Color Bg => Dark ? C(0x1C1C1E) : C(0xF6F7F9);       // page behind the cards

@@ -42,7 +42,10 @@ public sealed class Settings
     public void Save()
     {
         Directory.CreateDirectory(Dir);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        // Write a copy, then swap it in: a crash or power cut mid-save never leaves a half-written settings file.
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, FilePath, overwrite: true);
     }
 }
 
@@ -60,11 +63,26 @@ static class Program
         if (!first) { MessageBox.Show(MainForm.AppName + " is already running (see the tray icon)."); return 0; }
 
         ApplicationConfiguration.Initialize();
+        // A surprise error shows a friendly note (and is logged) instead of .NET's crash box; the app keeps running.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, a) => Oops(a.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, a) => Engine.Log("crash: " + a.ExceptionObject);
         using var engine = new Engine(Settings.Load());
         var form = new MainForm(engine, new KeyboardBattery());
         if (args.Contains("--hidden")) { form.Opacity = 0; form.Shown += (_, _) => { form.Hide(); form.Opacity = 1; }; }
         Application.Run(form);
         return 0;
+    }
+
+    static DateTime lastOops;
+    static void Oops(Exception ex)
+    {
+        Engine.Log("error: " + ex);
+        if (DateTime.Now - lastOops < TimeSpan.FromSeconds(30)) return; // one note, not a pile of them
+        lastOops = DateTime.Now;
+        var r = MessageBox.Show("Something went wrong, sorry. The app is still running.\n\nWould you like to report it? A short form opens on GitHub. The details are in log.txt in the settings folder, if you want to add them.",
+            MainForm.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (r == DialogResult.Yes) MainForm.OpenUrl(Feedback.BugUrl(Application.ProductVersion.Split('+')[0], Environment.OSVersion.Version.ToString()));
     }
 
     // Dev aid: `--shot file.png` saves a picture of every page and the tray popup (file.home.png, file.remap.png, ...)
