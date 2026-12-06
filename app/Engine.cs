@@ -46,7 +46,7 @@ public sealed class Engine : NativeWindow, IDisposable
     readonly HookProc kproc;
     IntPtr khook;
     volatile bool ctrlDown;
-    // Diagnostic log (%APPDATA%\MagicMouseApp\log.txt), written off the hook thread.
+    // Diagnostic log (%APPDATA%\Orchard\log.txt), written off the hook thread.
     static readonly BlockingCollection<string> logq = StartLog();
     static BlockingCollection<string> StartLog()
     {
