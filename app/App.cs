@@ -20,11 +20,21 @@ public sealed class Settings
     public bool TutorialSeen { get; set; }            // the guided tour has been finished or skipped
     public List<KeyRule> Rules { get; set; } = new();
 
-    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicMouseApp");
+    public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Orchard");
+    static readonly string OldFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicMouseApp", "settings.json"); // before the app was called Orchard
+
+    /// First start after the rename: copy the old settings over, once. Never overwrites newer ones.
+    public static void CarryOver(string oldFile, string newFile)
+    {
+        if (File.Exists(newFile) || !File.Exists(oldFile)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(newFile)!);
+        File.Copy(oldFile, newFile);
+    }
     static readonly string FilePath = Path.Combine(Dir, "settings.json");
 
     public static Settings Load()
     {
+        try { CarryOver(OldFile, FilePath); } catch { } // a failed copy just means defaults
         try { return Parse(File.ReadAllText(FilePath)); }
         catch { return new(); } // missing file: defaults
     }
@@ -59,7 +69,7 @@ static class Program
         if (args.Length > 1 && args[0] == "--icon") { AppIconFile.Write(args[1]); return 0; } // dev aid: remakes app.ico from the drawing
 
         if (args.Length > 1 && args[0] == "--shot") { MainForm.Animate = false; ApplicationConfiguration.Initialize(); using var dry = new Engine(Settings.Load(), live: false); return Shot(dry, args[1]); }
-        using var single = new Mutex(true, "MagicMouseApp-single", out bool first);
+        using var single = new Mutex(true, "Orchard-single", out bool first);
         if (!first) { MessageBox.Show(MainForm.AppName + " is already running (see the tray icon)."); return 0; }
 
         ApplicationConfiguration.Initialize();
@@ -67,6 +77,7 @@ static class Program
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, a) => Oops(a.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, a) => Engine.Log("crash: " + a.ExceptionObject);
+        try { MainForm.CarryOverStartup(); } catch (Exception ex) { Engine.Log("startup entry: " + ex.Message); }
         using var engine = new Engine(Settings.Load());
         var form = new MainForm(engine, new KeyboardBattery());
         if (args.Contains("--hidden")) { form.Opacity = 0; form.Shown += (_, _) => { form.Hide(); form.Opacity = 1; }; }

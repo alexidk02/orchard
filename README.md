@@ -1,4 +1,4 @@
-# Mouse & Keyboard
+# Orchard
 
 A small Windows tray app for the **Apple Magic Mouse and Magic Keyboard**. It makes them feel at home on a PC.
 
@@ -29,7 +29,7 @@ Your other keyboard and mice are left alone.
 
 ## Install
 
-1. Download the latest release, unzip it anywhere, and run `MagicMouseApp.exe`.
+1. Download the latest release, unzip it anywhere, and run `Orchard.exe`.
 2. Windows may show "Windows protected your PC" because the app isn't code-signed. Click **More info**, then **Run anyway**.
 3. The app lives in the tray. Click the tray icon for quick switches, or open the window for everything else. Settings → Start with Windows keeps it running.
 

@@ -13,7 +13,7 @@ static class Fonts
 
 sealed class MainForm : Form
 {
-    public const string AppName = "Mouse & Keyboard";
+    public const string AppName = "Orchard";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public readonly Engine E;
     public readonly KeyboardBattery Battery;
@@ -159,15 +159,26 @@ sealed class MainForm : Form
         tray.ShowBalloonTip(10000, "Magic Keyboard battery low", $"{p}% left. Charge it soon.", ToolTipIcon.Warning);
     }
 
-    public static bool StartsWithWindows => Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("MagicMouseApp") != null;
+    public static bool StartsWithWindows => Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("Orchard") != null;
     public static void SetStartWithWindows(bool on)
     {
         using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) k.SetValue("MagicMouseApp", $"\"{Application.ExecutablePath}\" --hidden"); else k.DeleteValue("MagicMouseApp", false);
+        if (on) k.SetValue("Orchard", $"\"{Application.ExecutablePath}\" --hidden"); else k.DeleteValue("Orchard", false);
+    }
+    /// Before the rename the entry was "MagicMouseApp" and pointed at MagicMouseApp.exe: swap it for the new one.
+    public static void CarryOverStartup()
+    {
+        using var k = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (k.GetValue("MagicMouseApp") == null) return;
+        k.DeleteValue("MagicMouseApp", false);
+        SetStartWithWindows(true);
     }
     public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-    public static void OpenSettingsFolder() =>
-        Process.Start(new ProcessStartInfo { FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicMouseApp"), UseShellExecute = true });
+    public static void OpenSettingsFolder()
+    {
+        Directory.CreateDirectory(Settings.Dir);
+        Process.Start(new ProcessStartInfo { FileName = Settings.Dir, UseShellExecute = true });
+    }
 
     // Key changes rest only while the key test page is open AND this window is in front, so they can never stay off by accident.
     void UpdateTesting() => E.Testing = page is KeyTestPage && ContainsFocus && Visible;

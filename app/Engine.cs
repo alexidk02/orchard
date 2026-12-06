@@ -51,7 +51,7 @@ public sealed class Engine : NativeWindow, IDisposable
     static BlockingCollection<string> StartLog()
     {
         var q = new BlockingCollection<string>();
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicMouseApp", "log.txt");
+        var path = Path.Combine(Settings.Dir, "log.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         new Thread(() => { foreach (var s in q.GetConsumingEnumerable()) try { File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {s}{Environment.NewLine}"); } catch { } }) { IsBackground = true }.Start();
         return q;

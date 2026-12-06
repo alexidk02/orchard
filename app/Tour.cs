@@ -11,7 +11,7 @@ static class Tour
 
     public static readonly TourStep[] Steps =
     {
-        new("home", null, "Welcome to Mouse & Keyboard", "A quick tour so you know where everything is. It takes under a minute. Use Next, or the arrow keys."),
+        new("home", null, "Welcome to Orchard", "A quick tour so you know where everything is. It takes under a minute. Use Next, or the arrow keys."),
         new("home", null, "It lives in the tray", "Look for the app's icon near the clock, bottom right (it may be under the ^ arrow). Closing this window keeps the app running. Click the icon for quick switches, or to quit."),
         new("home", "page", "Home", "Your Magic Mouse and Magic Keyboard, which one is in use, and the keyboard battery. Switch between the Cards and Desk layouts at the top right."),
         new("mouse", "nav:mouse", "Magic Mouse", "Its own pointer speed and scrolling, a left/right swap, and click shortcuts: hold keys and click for a middle click, Back, or any keys you like. Other mice keep their own settings."),

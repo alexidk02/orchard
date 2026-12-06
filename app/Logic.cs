@@ -368,8 +368,16 @@ public static class SelfTest
         Check(ClickShortcuts.Describe(shiftBack) == "Ctrl + Shift + left click" && ClickShortcuts.ActionText(altKeys) == "Keys: Ctrl + W" && ClickShortcuts.ActionText(ctrlMid) == "Middle click", "click: rules read in plain words");
         Check(ClickShortcuts.Summary(true, new() { ctrlMid }) == "Ctrl + left click = middle click" && ClickShortcuts.Summary(true, crules) == "3 click shortcuts"
             && ClickShortcuts.Summary(false, crules) == "Click shortcuts off" && ClickShortcuts.Summary(true, new()) == "Click shortcuts off", "click: Home summary line");
-        Check(Feedback.BugUrl("1.0.0", "10.0.19045.0") == "https://github.com/alexidk02/mouse-and-keyboard/issues/new?template=bug.yml&version=Mouse%20%26%20Keyboard%201.0.0%2C%20Windows%2010.0.19045.0"
-            && Feedback.IdeaUrl == "https://github.com/alexidk02/mouse-and-keyboard/issues/new?template=idea.yml", "feedback: bug form link carries the app and Windows versions");
+        Check(Feedback.BugUrl("1.0.0", "10.0.19045.0") == "https://github.com/alexidk02/orchard/issues/new?template=bug.yml&version=Orchard%201.0.0%2C%20Windows%2010.0.19045.0"
+            && Feedback.IdeaUrl == "https://github.com/alexidk02/orchard/issues/new?template=idea.yml", "feedback: bug form link carries the app and Windows versions");
+        var mig = Path.Combine(Path.GetTempPath(), "orchard-selftest-" + Guid.NewGuid().ToString("N"));
+        var oldF = Path.Combine(mig, "MagicMouseApp", "settings.json"); var newF = Path.Combine(mig, "Orchard", "settings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(oldF)!); File.WriteAllText(oldF, "{\"PointerSpeed\":7}");
+        Settings.CarryOver(oldF, newF);
+        bool moved = File.Exists(newF) && File.ReadAllText(newF).Contains("7");
+        File.WriteAllText(newF, "{\"PointerSpeed\":3}"); Settings.CarryOver(oldF, newF);
+        Check(moved && File.ReadAllText(newF).Contains("3"), "rename: old settings are copied to the Orchard folder once, never over newer ones");
+        Directory.Delete(mig, true);
         Check(ClickShortcuts.Sort(new() { 0x57, ALT, CTRL }).SequenceEqual(new[] { CTRL, ALT, 0x57 }), "click keys: modifiers first, in Ctrl Shift Alt Win order");
         Check(Settings.Parse("{}").ClickRules.Single().Hold.SequenceEqual(new[] { CTRL }) && Settings.Parse("{\"ClickRules\":null}").ClickRules.Count == 1 && Settings.Parse("{\"ClickRules\":[]}").ClickRules.Count == 0 && !Settings.Parse("{}").SwapButtons, "click: old settings get Ctrl + click = middle click; an emptied list stays empty");
 
@@ -519,9 +527,9 @@ public static class SelfTest
 /// Links to the app's GitHub issue forms (bug.yml and idea.yml in the public repo's .github/ISSUE_TEMPLATE).
 public static class Feedback
 {
-    public const string Repo = "https://github.com/alexidk02/mouse-and-keyboard";
+    public const string Repo = "https://github.com/alexidk02/orchard";
     /// GitHub fills the form field with id "version" from the query, so reports say which app and Windows they came from.
     public static string BugUrl(string appVersion, string windows) =>
-        Repo + "/issues/new?template=bug.yml&version=" + Uri.EscapeDataString($"Mouse & Keyboard {appVersion}, Windows {windows}");
+        Repo + "/issues/new?template=bug.yml&version=" + Uri.EscapeDataString($"Orchard {appVersion}, Windows {windows}");
     public const string IdeaUrl = Repo + "/issues/new?template=idea.yml";
 }
