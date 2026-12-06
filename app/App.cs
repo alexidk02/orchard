@@ -1,0 +1,98 @@
+using System.Text.Json;
+using Microsoft.Win32;
+
+public sealed class Settings
+{
+    public int PointerSpeed { get; set; } = 10;      // Windows scale 1-20, 10 = default
+    public bool EnhancePrecision { get; set; } = true;
+    public int ScrollPercent { get; set; } = 100;    // 25-400
+    public bool InvertScroll { get; set; }
+    public bool CtrlClickMiddle { get; set; } = true;
+    public int? OtherSpeed { get; set; }             // other mice; null = take the Windows setting on first run
+    public bool? OtherPrecision { get; set; }
+    public bool KeyChangesEnabled { get; set; } = true; // Magic Keyboard key changes; Ctrl+Alt+K flips it
+    public bool BatteryWarn { get; set; } = true;     // low keyboard battery warning
+    public int BatteryWarnAt { get; set; } = 20;      // 5-50 %
+    public int BatteryRemindHours { get; set; } = 4;  // 1, 4, 24, or 0 = only once
+    public string HomeLayout { get; set; } = "cards"; // Home page look: "cards" or "desk"
+    public List<KeyRule> Rules { get; set; } = new();
+
+    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicMouseApp");
+    static readonly string FilePath = Path.Combine(Dir, "settings.json");
+
+    public static Settings Load()
+    {
+        try { return Parse(File.ReadAllText(FilePath)); }
+        catch { return new(); } // missing file: defaults
+    }
+    /// Broken JSON gives defaults; a null rule list or null entries (hand-edited file) are cleaned so the app still starts.
+    public static Settings Parse(string json)
+    {
+        Settings s;
+        try { s = JsonSerializer.Deserialize<Settings>(json) ?? new(); } catch { return new(); }
+        s.Rules ??= new();
+        s.Rules.RemoveAll(r => r == null);
+        return s;
+    }
+    public void Save()
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+    }
+}
+
+
+static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Contains("--selftest")) return SelfTest.Run(Console.Out);
+        if (args.Length > 1 && args[0] == "--icon") { AppIconFile.Write(args[1]); return 0; } // dev aid: remakes app.ico from the drawing
+
+        if (args.Length > 1 && args[0] == "--shot") { ApplicationConfiguration.Initialize(); using var dry = new Engine(Settings.Load(), live: false); return Shot(dry, args[1]); }
+        using var single = new Mutex(true, "MagicMouseApp-single", out bool first);
+        if (!first) { MessageBox.Show(MainForm.AppName + " is already running (see the tray icon)."); return 0; }
+
+        ApplicationConfiguration.Initialize();
+        using var engine = new Engine(Settings.Load());
+        var form = new MainForm(engine, new KeyboardBattery());
+        if (args.Contains("--hidden")) { form.Opacity = 0; form.Shown += (_, _) => { form.Hide(); form.Opacity = 1; }; }
+        Application.Run(form);
+        return 0;
+    }
+
+    // Dev aid: `--shot file.png` saves a picture of every page and the tray popup (file.home.png, file.remap.png, ...)
+    // with sample rules held in memory only, never saved, so the layout can be checked without clicking.
+    static int Shot(Engine engine, string png)
+    {
+        var r = KeyRules.Add(new(), new KeyRule { Type = "swap", A = "lopt", B = "lcmd" });
+        engine.S.Rules = KeyRules.Add(r, new KeyRule { Type = "swap", A = "ropt", B = "rcmd" });
+        var f = new MainForm(engine, new KeyboardBattery()) { StartPosition = FormStartPosition.Manual, Location = new Point(-5000, 0) };
+        f.Show();
+        for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(50); } // let the battery reading arrive
+        void Save(Control c, string tag)
+        {
+            Application.DoEvents();
+            using var bmp = new Bitmap(c.Width, c.Height);
+            c.DrawToBitmap(bmp, new Rectangle(Point.Empty, c.Size));
+            bmp.Save(Path.ChangeExtension(png, "." + tag + ".png"));
+        }
+        foreach (var id in new[] { "home", "mouse", "remap", "keytest", "settings" }) { f.Go(id); Save(f, id); }
+        f.Go("keytest"); // typing test mid-run (one right word, one with mistakes and extra letters) and its result
+        static IEnumerable<Control> All(Control c) => c.Controls.Cast<Control>().SelectMany(x => All(x).Prepend(x));
+        if (All(f).OfType<TypingBox>().FirstOrDefault() is TypingBox tb)
+        {
+            foreach (var ch in tb.Run.Words[0] + " " + tb.Run.Words[1][0] + "qq" + tb.Run.Words[1][1..] + "zz") tb.Run.Type(ch);
+            tb.Focus(); tb.Invalidate(); Save(f, "keytest-typing");
+            tb.Result = (72, 96, 30); tb.Invalidate(); Save(f, "keytest-result");
+        }
+        var layout = engine.S.HomeLayout;
+        engine.S.HomeLayout = HomeLayouts.IsDesk(layout) ? "cards" : "desk"; // the other Home layout too
+        f.Go("home"); Save(f, "home-other"); engine.S.HomeLayout = layout;
+        var t = new TrayPopup(f) { Location = new Point(-5000, 0) };
+        t.Show(); Save(t, "tray"); t.Dispose();
+        f.Quit();
+        return 0;
+    }
+}
